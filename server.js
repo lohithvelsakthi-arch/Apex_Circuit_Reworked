@@ -4,7 +4,7 @@ const path = require("path");
 const { exec } = require("child_process");
 
 const ROOT = __dirname;
-const HOST = "127.0.0.1";
+const HOST = "0.0.0.0";
 const BASE_PORT = Number(process.env.PORT) || 8000;
 const NO_OPEN = process.argv.includes("--no-open");
 
@@ -50,7 +50,6 @@ function createServer() {
       res.end("Forbidden");
       return;
     }
-
     fs.readFile(filePath, (err, data) => {
       if (err) {
         res.writeHead(err.code === "ENOENT" ? 404 : 500, {
