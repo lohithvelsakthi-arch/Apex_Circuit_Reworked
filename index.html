@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Apex Circuit — Enhanced</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0b0c10; color: #e8e8e8; font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; z-index: 0; }
+  #ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
+  .panel { pointer-events: auto; position: absolute; background: rgba(12, 14, 20, 0.92); border: 1px solid #334155; border-radius: 10px; padding: 16px; backdrop-filter: blur(6px); user-select: none; }
+  #menu { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 440px; text-align: center; }
+  #hud { top: 20px; left: 20px; width: 320px; display: none; }
+  #dossier { top: 20px; right: 20px; width: 270px; }
+  #telemetry { bottom: 20px; left: 20px; width: 360px; font-size: 11.5px; font-family: 'Courier New', monospace; color: #0f0; display: none; z-index: 12; }
+  h1 { font-size: 26px; letter-spacing: 5px; margin-bottom: 10px; color: #f0a202; text-transform: uppercase; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 2px; color: #94a3b8; margin: 16px 0 8px; border-bottom: 1px solid #334155; padding-bottom: 4px; }
+  button { background: #1e293b; border: 1px solid #475569; color: #e2e8f0; padding: 9px 14px; border-radius: 6px; cursor: pointer; font: inherit; margin: 5px 0; font-size: 13px; }
+  button:hover { background: #334155; border-color: #64748b; }
+  button.selected { background: #f0a202; color: #0b0c10; border-color: #f0a202; font-weight: 700; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .row { display: flex; justify-content: space-between; gap: 10px; margin: 8px 0; }
+  .row span { color: #94a3b8; font-size: 12px; }
+  .row strong { color: #e2e8f0; }
+  .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 8px; border: 1px solid rgba(0,0,0,0.5); vertical-align: middle; }
+  .select-group { display: flex; gap: 8px; justify-content: center; margin: 10px 0; flex-wrap: wrap; }
+  .car-card { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid #334155; border-radius: 8px; margin: 8px 0; cursor: pointer; text-align: left; background: rgba(30,41,59,0.6); }
+  .car-card.selected { border-color: #f0a202; background: rgba(240,162,2,0.14); }
+  .car-card strong { display: block; color: #f8fafc; font-size: 14px; }
+  .car-card span { font-size: 12px; color: #94a3b8; }
+  .car-card em { margin-left: auto; color: #f0a202; font-style: normal; font-weight: 700; font-size: 13px; }
+  .hud-val { font-variant-numeric: tabular-nums; font-weight: 700; color: #f0a202; }
+  #speed { font-size: 56px; line-height: 1; }
+  .gear-rpm { display: flex; gap: 14px; margin-top: 8px; }
+  .gear-rpm > div { flex: 1; }
+  #gear, #rpm { font-size: 28px; }
+  .hud-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #64748b; margin-top: 2px; }
+  .hud-score { font-size: 28px; font-variant-numeric: tabular-nums; font-weight: 700; color: #22c55e; margin-top: 6px; }
+  #rpmbar { height: 6px; background: #1e293b; border: 1px solid #334155; border-radius: 3px; margin-top: 4px; overflow: hidden; }
+  #rpmfill { height: 100%; background: linear-gradient(90deg, #22c55e, #eab308, #ef4444); width: 0%; transition: width 0.05s; }
+  .lap-board { margin-top: 10px; font-size: 12.5px; }
+  .lap-board div { display: flex; justify-content: space-between; margin: 3px 0; }
+  #board { font-family: 'Courier New', monospace; font-size: 12px; margin-top: 8px; }
+  #board div { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+  #board div.me { color: #f0a202; font-weight: 700; }
+  #countdown { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 130px; font-weight: 900; color: #f0a202; text-shadow: 0 0 50px rgba(240,162,2,0.7); pointer-events: none; display: none; z-index: 20; }
+  #pause, #finish { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; pointer-events: auto; display: none; z-index: 20; }
+  #pause h2, #finish h2 { color: #f0a202; font-size: 36px; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 6px; }
+  #finish-title { font-size: 24px; color: #22c55e; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 4px; }
+  #finish-badge { font-size: 16px; color: #94a3b8; text-transform: uppercase; letter-spacing: 4px; margin-bottom: 18px; }
+  #finish-detail { color: #94a3b8; font-size: 13px; margin-bottom: 16px; }
+  .finish-stat { display: flex; justify-content: space-between; margin: 6px 0; color: #cbd5e1; font-size: 13px; }
+  .finish-stat strong { color: #f8fafc; }
+  #results { max-height: 200px; overflow-y: auto; margin-top: 16px; border-top: 1px solid #334155; padding-top: 12px; }
+  .result-row { display: flex; justify-content: space-between; padding: 7px 4px; border-bottom: 1px solid rgba(255,255,255,0.04); font-size: 12.5px; }
+  .result-row.me { background: rgba(240,162,2,0.12); }
+  .result-row.p1 { border-left: 3px solid #fbbf24; }
+  .result-row.p2 { border-left: 3px solid #e5e7eb; }
+  .result-row.p3 { border-left: 3px solid #d97706; }
+  .col-pos { width: 28px; font-weight: 700; }
+  .result-driver { flex: 1; display: flex; align-items: center; gap: 8px; }
+  .result-driver small { color: #64748b; display: block; font-size: 10.5px; }
+  .col-lap, .col-time { width: 76px; text-align: right; color: #cbd5e1; }
+  #map { position: absolute; bottom: 20px; right: 20px; width: 170px; height: 170px; border: 1px solid #334155; background: rgba(0,0,0,0.4); z-index: 15; }
+  .hidden { display: none !important; }
+  #boot { position: absolute; top: 10px; left: 10px; color: #64748b; font-size: 12px; z-index: 30; }
+  #boot.done { display: none; }
+  .hint { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); font-size: 12px; color: #64748b; pointer-events: none; z-index: 11; }
+  #debug { position: absolute; top: 10px; right: 10px; width: 300px; max-height: 200px; background: rgba(0,0,0,0.8); color: #0f0; font-family: 'Courier New', monospace; font-size: 10px; padding: 8px; border-radius: 6px; border: 1px solid #334155; z-index: 50; overflow: hidden; }
+  .debug-line { margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .debug-error { color: #ff6b6b; }
+</style>
+</head>
+<body>
+  <div id="boot">Loading circuit...</div>
+  <div id="errorBanner" style="display:none; position:absolute; top:50px; left:50%; transform:translateX(-50%); background:#ff4444; color:white; padding:12px 24px; border-radius:8px; z-index:100; font-family:monospace; font-size:14px; max-width:80%; text-align:center; border:2px solid #fff;"></div>
+  <div id="debug"><div class="debug-line" id="dbg-1">Initializing...</div><div class="debug-line" id="dbg-2">Loading modules...</div><div class="debug-line" id="dbg-3">Ready.</div></div>
+  <canvas id="map"></canvas>
+  <div id="ui">
+    <div id="menu" class="panel">
+      <h1>Apex Circuit</h1>
+      <div id="roster"></div>
+      <div id="dossier"></div>
+      <h2>Difficulty</h2>
+      <div id="difficulty" class="select-group">
+        <button data-diff="easy">Easy</button>
+        <button data-diff="medium" class="selected">Medium</button>
+        <button data-diff="hard">Hard</button>
+      </div>
+      <h2>Tire Compound</h2>
+      <div class="select-group">
+        <button data-compound="soft" class="selected">Soft</button>
+        <button data-compound="medium">Medium</button>
+        <button data-compound="hard">Hard</button>
+      </div>
+      <h2>Weather</h2>
+      <div class="select-group">
+        <button data-weather="dry" class="selected">Dry</button>
+        <button data-weather="wet">Wet</button>
+      </div>
+      <button id="start" style="margin-top:18px;padding:14px 34px;font-size:16px;font-weight:700">Start Race</button>
+      <div class="hint">WASD/Arrows drive · Space handbrake · C camera · T TC · R reset · M mute · Esc pause · Gamepad supported · V telemetry</div>
+    </div>
+    <div id="hud" class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;">
+        <div><div id="speed" class="hud-val">0</div><div class="hud-label">km/h</div></div>
+        <div class="gear-rpm">
+          <div><div id="gear" class="hud-val">N</div><div class="hud-label">gear</div></div>
+          <div><div id="rpm" class="hud-val">900</div><div class="hud-label">rpm</div></div>
+        </div>
+      </div>
+      <div id="rpmbar"><div id="rpmfill"></div></div>
+      <div class="lap-board">
+        <div><span>Lap</span><strong id="lap">1/1</strong></div>
+        <div><span id="tc" class="tc-indicator">TC ON</span></div>
+      </div>
+      <div class="lap-board">
+        <div><span>Last</span><strong id="last">--:--.---</strong></div>
+        <div><span>Best</span><strong id="best">--:--.---</strong></div>
+      </div>
+      <div class="lap-board">
+        <div><span>Total</span><strong id="total">--:--.---</strong></div>
+        <div><span id="score" class="hud-score">0</span></div>
+      </div>
+      <div class="lap-board">
+        <div><span id="damage">Dmg 0%</span></div>
+      </div>
+      <div id="board"></div>
+    </div>
+    <div id="telemetry" class="panel hidden">
+      <h2>Telemetry</h2>
+      <div class="tel-row"><span class="tel-label">Throttle</span><span class="tel-val" id="tel-throttle">0</span></div>
+      <div class="tel-row"><span class="tel-label">Brake</span><span class="tel-val" id="tel-brake">0</span></div>
+      <div class="tel-row"><span class="tel-label">Steer</span><span class="tel-val" id="tel-steer">0</span></div>
+      <div class="tel-row"><span class="tel-label">Slip</span><span class="tel-val" id="tel-slip">0</span></div>
+      <div class="tel-row"><span class="tel-label">Grip μ</span><span class="tel-val" id="tel-mu">0</span></div>
+      <div class="tel-row"><span class="tel-label">Downforce</span><span class="tel-val" id="tel-df">0 N</span></div>
+      <div class="tel-row"><span class="tel-label">Damage</span><span class="tel-val" id="tel-damage">0%</span></div>
+      <div class="tel-row"><span class="tel-label">Draft</span><span class="tel-val" id="tel-draft">0%</span></div>
+    </div>
+    <div id="countdown">3</div>
+    <div id="pause" class="panel">
+      <h2>Paused</h2>
+      <button style="margin-top:16px" onclick="window.resumeGame && window.resumeGame()">Resume</button>
+    </div>
+    <div id="finish" class="panel">
+      <div id="finish-title">P1 — Victory!</div>
+      <div id="finish-badge">1ST</div>
+      <div id="finish-detail"></div>
+      <div id="finish-stats"></div>
+      <div id="results"></div>
+      <div style="margin-top:20px">
+        <button id="race-again" style="margin-right:10px">Race Again</button>
+        <button id="again">Back to Garage</button>
+      </div>
+    </div>
+  </div>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://esm.sh/three@0.160.0",
+        "three/addons/": "https://esm.sh/three@0.160.0/addons/"
+      }
+    }
+  </script>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
