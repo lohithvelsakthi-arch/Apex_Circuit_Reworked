@@ -19,7 +19,7 @@ export function createAudio() {
     ctx = new AudioCtx();
 
     master = ctx.createGain();
-    master.gain.value = 0.65;
+    master.gain.value = enabled ? 0.65 : 0;
     master.connect(ctx.destination);
 
     // Engine: 3 harmonic layers

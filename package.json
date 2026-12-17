@@ -1,0 +1,9 @@
+{
+  "name": "apex-circuit-reworked",
+  "version": "1.0.0",
+  "description": "Apex Circuit 3D browser racing game",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  }
+}

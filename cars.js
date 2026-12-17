@@ -172,7 +172,8 @@ export const CARS = [
     torqueCurve: [
       { rpm: 1000, torque: 300 },
       { rpm: 6300, torque: 470 },
-      { rpm: 9000, torque: 350 },
+      { rpm: 8400, torque: 426 },
+      { rpm: 9000, torque: 398 },
     ],
     mass: 1435,
     massNote: "DIN",

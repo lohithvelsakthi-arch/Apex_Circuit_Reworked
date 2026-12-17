@@ -10,10 +10,24 @@
   canvas { display: block; width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; z-index: 0; }
   #ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
   .panel { pointer-events: auto; position: absolute; background: rgba(12, 14, 20, 0.92); border: 1px solid #334155; border-radius: 10px; padding: 16px; backdrop-filter: blur(6px); user-select: none; }
-  #menu { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 440px; text-align: center; }
+  #menu { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 520px; max-width: calc(100vw - 24px); max-height: calc(100vh - 28px); overflow-y: auto; text-align: center; }
+  #roster { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
   #hud { top: 20px; left: 20px; width: 320px; display: none; }
-  #dossier { top: 20px; right: 20px; width: 270px; }
-  #telemetry { bottom: 20px; left: 20px; width: 360px; font-size: 11.5px; font-family: 'Courier New', monospace; color: #0f0; display: none; z-index: 12; }
+  #dossier { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; text-align: left; background: rgba(15, 23, 42, 0.72); border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+  #dossier > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; }
+  #dossier > div.wide { grid-column: 1 / -1; }
+  #dossier span { color: #94a3b8; }
+  #dossier strong { color: #f8fafc; font-weight: 600; text-align: right; }
+  #telemetry { bottom: 20px; left: 20px; width: 260px; font-size: 11.5px; font-family: 'Courier New', monospace; color: #4ade80; z-index: 12; }
+  #telemetry h2 { margin-top: 0; }
+  .tel-row { display: flex; justify-content: space-between; margin: 4px 0; }
+  .tel-label { color: #94a3b8; }
+  .tel-val { color: #4ade80; font-weight: 700; }
+  .tc-indicator { color: #22c55e; font-weight: 700; }
+  .tc-indicator.off { color: #ef4444; }
+  #damage { color: #94a3b8; font-weight: 600; }
+  #damage.warn { color: #eab308; }
+  #damage.crit { color: #ef4444; }
   h1 { font-size: 26px; letter-spacing: 5px; margin-bottom: 10px; color: #f0a202; text-transform: uppercase; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 2px; color: #94a3b8; margin: 16px 0 8px; border-bottom: 1px solid #334155; padding-bottom: 4px; }
   button { background: #1e293b; border: 1px solid #475569; color: #e2e8f0; padding: 9px 14px; border-radius: 6px; cursor: pointer; font: inherit; margin: 5px 0; font-size: 13px; }
@@ -25,11 +39,11 @@
   .row strong { color: #e2e8f0; }
   .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 8px; border: 1px solid rgba(0,0,0,0.5); vertical-align: middle; }
   .select-group { display: flex; gap: 8px; justify-content: center; margin: 10px 0; flex-wrap: wrap; }
-  .car-card { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid #334155; border-radius: 8px; margin: 8px 0; cursor: pointer; text-align: left; background: rgba(30,41,59,0.6); }
+  .car-card { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #334155; border-radius: 8px; margin: 0; width: 100%; cursor: pointer; text-align: left; background: rgba(30,41,59,0.6); }
   .car-card.selected { border-color: #f0a202; background: rgba(240,162,2,0.14); }
-  .car-card strong { display: block; color: #f8fafc; font-size: 14px; }
-  .car-card span { font-size: 12px; color: #94a3b8; }
-  .car-card em { margin-left: auto; color: #f0a202; font-style: normal; font-weight: 700; font-size: 13px; }
+  .car-card strong { display: block; color: #f8fafc; font-size: 13px; }
+  .car-card span { font-size: 11px; color: #94a3b8; }
+  .car-card em { margin-left: auto; color: #f0a202; font-style: normal; font-weight: 700; font-size: 12px; }
   .hud-val { font-variant-numeric: tabular-nums; font-weight: 700; color: #f0a202; }
   #speed { font-size: 56px; line-height: 1; }
   .gear-rpm { display: flex; gap: 14px; margin-top: 8px; }
@@ -46,7 +60,10 @@
   #board div.me { color: #f0a202; font-weight: 700; }
   #countdown { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 130px; font-weight: 900; color: #f0a202; text-shadow: 0 0 50px rgba(240,162,2,0.7); pointer-events: none; display: none; z-index: 20; }
   #pause, #finish { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; pointer-events: auto; display: none; z-index: 20; }
-  #pause h2, #finish h2 { color: #f0a202; font-size: 36px; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 6px; }
+  #pause { width: 280px; }
+  #pause .pause-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  #finish { width: 480px; max-width: calc(100vw - 24px); max-height: calc(100vh - 28px); overflow-y: auto; }
+  #pause h2, #finish h2 { color: #f0a202; font-size: 30px; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 5px; border-bottom: none; }
   #finish-title { font-size: 24px; color: #22c55e; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 4px; }
   #finish-badge { font-size: 16px; color: #94a3b8; text-transform: uppercase; letter-spacing: 4px; margin-bottom: 18px; }
   #finish-detail { color: #94a3b8; font-size: 13px; margin-bottom: 16px; }
@@ -62,12 +79,13 @@
   .result-driver { flex: 1; display: flex; align-items: center; gap: 8px; }
   .result-driver small { color: #64748b; display: block; font-size: 10.5px; }
   .col-lap, .col-time { width: 76px; text-align: right; color: #cbd5e1; }
-  #map { position: absolute; bottom: 20px; right: 20px; width: 170px; height: 170px; border: 1px solid #334155; background: rgba(0,0,0,0.4); z-index: 15; }
+  #map { position: absolute; bottom: 20px; right: 20px; width: 170px; height: 170px; border: 1px solid #334155; border-radius: 8px; background: rgba(12,14,20,0.72); display: none; z-index: 15; }
   .hidden { display: none !important; }
   #boot { position: absolute; top: 10px; left: 10px; color: #64748b; font-size: 12px; z-index: 30; }
   #boot.done { display: none; }
-  .hint { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); font-size: 12px; color: #64748b; pointer-events: none; z-index: 11; }
-  #debug { position: absolute; top: 10px; right: 10px; width: 300px; max-height: 200px; background: rgba(0,0,0,0.8); color: #0f0; font-family: 'Courier New', monospace; font-size: 10px; padding: 8px; border-radius: 6px; border: 1px solid #334155; z-index: 50; overflow: hidden; }
+  .hint { margin-top: 12px; font-size: 11.5px; color: #94a3b8; line-height: 1.45; }
+  #debug { display: none; position: absolute; top: 10px; right: 10px; width: 300px; max-height: 200px; background: rgba(0,0,0,0.85); color: #0f0; font-family: 'Courier New', monospace; font-size: 10px; padding: 8px; border-radius: 6px; border: 1px solid #334155; z-index: 50; overflow: hidden; }
+  #debug.visible, #debug.has-error { display: block; }
   .debug-line { margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .debug-error { color: #ff6b6b; }
 </style>
@@ -76,7 +94,7 @@
   <div id="boot">Loading circuit...</div>
   <div id="errorBanner" style="display:none; position:absolute; top:50px; left:50%; transform:translateX(-50%); background:#ff4444; color:white; padding:12px 24px; border-radius:8px; z-index:100; font-family:monospace; font-size:14px; max-width:80%; text-align:center; border:2px solid #fff;"></div>
   <div id="debug"><div class="debug-line" id="dbg-1">Initializing...</div><div class="debug-line" id="dbg-2">Loading modules...</div><div class="debug-line" id="dbg-3">Ready.</div></div>
-  <canvas id="map"></canvas>
+  <canvas id="map" width="210" height="210"></canvas>
   <div id="ui">
     <div id="menu" class="panel">
       <h1>Apex Circuit</h1>
@@ -142,7 +160,11 @@
     <div id="countdown">3</div>
     <div id="pause" class="panel">
       <h2>Paused</h2>
-      <button style="margin-top:16px" onclick="window.resumeGame && window.resumeGame()">Resume</button>
+      <div class="pause-actions">
+        <button id="pause-resume" class="selected">Resume</button>
+        <button id="pause-restart">Restart Race</button>
+        <button id="pause-garage">Back to Garage</button>
+      </div>
     </div>
     <div id="finish" class="panel">
       <div id="finish-title">P1 — Victory!</div>

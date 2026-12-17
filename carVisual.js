@@ -73,12 +73,10 @@ function makeWheel() {
 
   for (let i = 0; i < 5; i += 1) {
     const spoke = new THREE.Mesh(
-      new THREE.BoxGeometry(0.2, 0.028, 0.04),
+      new THREE.BoxGeometry(0.28, 0.21, 0.036),
       rimMat,
     );
-    spoke.position.y = 0.02;
-    spoke.position.x = 0.08;
-    spoke.rotation.z = (i / 5) * Math.PI * 2;
+    spoke.position.y = 0.105;
     const wrap = new THREE.Group();
     wrap.rotation.x = (i / 5) * Math.PI * 2;
     wrap.add(spoke);
@@ -111,17 +109,29 @@ export function createSmokeSystem() {
   const maxParticles = 200;
   const geometry = new THREE.BufferGeometry();
   const positions = new Float32Array(maxParticles * 3);
-  const sizes = new Float32Array(maxParticles);
   const colors = new Float32Array(maxParticles * 3);
-  const life = new Float32Array(maxParticles);
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute("size", new THREE.BufferAttribute(sizes, 1));
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geometry.setDrawRange(0, 0);
+
+  const sprite = document.createElement("canvas");
+  sprite.width = 64;
+  sprite.height = 64;
+  const sctx = sprite.getContext("2d");
+  const grad = sctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+  grad.addColorStop(0, "rgba(255, 255, 255, 0.9)");
+  grad.addColorStop(0.5, "rgba(220, 220, 220, 0.45)");
+  grad.addColorStop(1, "rgba(200, 200, 200, 0)");
+  sctx.fillStyle = grad;
+  sctx.fillRect(0, 0, 64, 64);
+  const spriteTex = new THREE.CanvasTexture(sprite);
 
   const material = new THREE.PointsMaterial({
-    size: 0.5,
+    size: 1.5,
+    map: spriteTex,
     vertexColors: true,
     transparent: true,
+    opacity: 0.55,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
@@ -134,85 +144,83 @@ export function createSmokeSystem() {
     particles.push({
       x: 0, y: 0, z: 0,
       vx: 0, vy: 0, vz: 0,
-      size: 0,
       life: 0,
       maxLife: 0,
       active: false,
     });
   }
+  let hadActive = false;
 
   function spawn(x, y, z, amount = 1) {
-    for (let i = 0; i < particles.length && amount > 0; i += 1) {
+    let left = Math.max(1, Math.round(amount));
+    for (let i = 0; i < particles.length && left > 0; i += 1) {
       if (!particles[i].active) {
         particles[i].active = true;
         particles[i].x = x + (Math.random() - 0.5) * 0.3;
         particles[i].y = y + 0.15;
         particles[i].z = z + (Math.random() - 0.5) * 0.3;
-        const spread = 0.6 + Math.random() * 1.2;
+        const spread = 0.5 + Math.random() * 1.1;
         const angle = Math.random() * Math.PI * 2;
         particles[i].vx = Math.cos(angle) * spread;
-        particles[i].vy = (Math.random() * 0.6 + 0.2);
+        particles[i].vy = Math.random() * 0.6 + 0.2;
         particles[i].vz = Math.sin(angle) * spread;
-        particles[i].size = 0.6 + Math.random() * 1.4;
         particles[i].life = 0;
-        particles[i].maxLife = 0.8 + Math.random() * 1.6;
-        amount -= 1;
+        particles[i].maxLife = 0.65 + Math.random() * 0.9;
+        left -= 1;
       }
     }
   }
 
+  function clear() {
+    for (const p of particles) p.active = false;
+    hadActive = false;
+    geometry.setDrawRange(0, 0);
+  }
+
   function update(dt) {
     let anyActive = false;
+    const damp = Math.exp(-2.4 * dt);
     for (const p of particles) {
       if (!p.active) continue;
       anyActive = true;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
-      p.vy -= 1.2 * dt; // gravity
-      p.vx *= 0.96;
-      p.vz *= 0.96;
+      p.vy += 0.35 * dt;
+      p.vx *= damp;
+      p.vz *= damp;
       p.life += dt;
       if (p.life >= p.maxLife) {
         p.active = false;
       }
     }
-    return anyActive;
+    return anyActive || hadActive;
   }
 
   function draw() {
-    let anyActive = false;
+    let count = 0;
     for (let i = 0; i < particles.length; i += 1) {
       const p = particles[i];
-      const idx = i * 3;
-      if (p.active) {
-        anyActive = true;
-        const t = p.life / p.maxLife;
-        const alpha = 1 - t;
-        positions[idx] = p.x;
-        positions[idx + 1] = p.y;
-        positions[idx + 2] = p.z;
-        sizes[i] = p.size * (1 + t);
-        // grey->white smoke, fading out
-        const c = 0.6 + 0.4 * (1 - t);
-        colors[idx] = c;
-        colors[idx + 1] = c;
-        colors[idx + 2] = c;
-        material.opacity = alpha * 0.6;
-      } else {
-        positions[idx] = -9999;
-        positions[idx + 1] = -9999;
-        positions[idx + 2] = -9999;
-        sizes[i] = 0;
-      }
+      if (!p.active) continue;
+      const idx = count * 3;
+      const t = p.life / p.maxLife;
+      const fade = (1 - t) * 0.65;
+      positions[idx] = p.x;
+      positions[idx + 1] = p.y;
+      positions[idx + 2] = p.z;
+      colors[idx] = fade;
+      colors[idx + 1] = fade;
+      colors[idx + 2] = fade;
+      count += 1;
     }
+    hadActive = count > 0;
+    geometry.setDrawRange(0, count);
     geometry.attributes.position.needsUpdate = true;
-    geometry.attributes.size.needsUpdate = true;
     geometry.attributes.color.needsUpdate = true;
-    return anyActive;
+    return hadActive;
   }
 
-  return { points, spawn, update, draw };
+  return { points, spawn, clear, update, draw };
 }
 
 /* ------------------------------------------------------------------ */
@@ -439,7 +447,7 @@ export function updateCarVisual(visual, state, dt, smoke) {
 
   const spinning = (state.vx / 0.34) * dt;
   for (const wheel of visual.wheels) {
-    wheel.spin.rotation.x -= spinning;
+    wheel.spin.rotation.x += spinning;
     wheel.pivot.rotation.y = wheel.steer ? state.wheelAngle : 0;
   }
 
@@ -458,20 +466,23 @@ export function updateCarVisual(visual, state, dt, smoke) {
   }
 
   // Tire smoke when slipping hard
-  if (state.slip > 0.35 && Math.abs(state.vx) > 3) {
-    const emit = Math.min(3, (state.slip - 0.35) * 6);
-    const side = state.vx > 0 ? 1 : -1;
+  if (smoke && state.slip > 0.35 && Math.abs(state.vx) > 3) {
+    const emit = Math.min(2, Math.ceil((state.slip - 0.35) * 4));
     for (const wheel of visual.wheels) {
+      if (wheel.pivot.position.z > 0 && state.slip < 0.55) continue;
       const wx = wheel.pivot.position.x;
       const wz = wheel.pivot.position.z;
-      const wxWorld = Math.sin(state.yaw) * wx + Math.cos(state.yaw) * wz;
-      const wzWorld = Math.cos(state.yaw) * wx - Math.sin(state.yaw) * wz;
+      const wxWorld = Math.sin(state.yaw) * wz + Math.cos(state.yaw) * wx;
+      const wzWorld = Math.cos(state.yaw) * wz - Math.sin(state.yaw) * wx;
       smoke.spawn(state.x + wxWorld, 0.1, state.z + wzWorld, emit);
     }
   }
 
   // Exhaust puff on shift
-  if (state.justShifted && state.vx > 5) {
-    smoke.spawn(state.x, 0.15, state.z - 1.5, 2);
+  if (smoke && state.justShifted && state.vx > 5) {
+    const rearOffset = state.spec.length * 0.47;
+    const exX = state.x - Math.sin(state.yaw) * rearOffset;
+    const exZ = state.z - Math.cos(state.yaw) * rearOffset;
+    smoke.spawn(exX, 0.2, exZ, 2);
   }
 }

@@ -81,31 +81,58 @@ export function createTrack(scene, weather = "dry") {
     sample.width = 12.5 + straight * 4.5;
   });
 
-  scene.add(buildRoad(samples));
-  scene.add(buildStrip(samples, length, 0.85, 0.15, 0.045, curbColor));
-  scene.add(buildStrip(samples, length, -0.55, 0.16, 0.05, () => new THREE.Color("#f4f1ea")));
-  scene.add(buildCenterDashes(samples));
-  addScenery(scene, samples, length, weather);
-  return { samples, length, weather };
+  const group = new THREE.Group();
+  group.add(buildRoad(samples, weather));
+  group.add(buildStrip(samples, length, 0.0, 0.75, 0.045, curbColor));
+  group.add(buildStrip(samples, length, -0.55, 0.16, 0.05, () => new THREE.Color("#f4f1ea")));
+  group.add(buildCenterDashes(samples));
+  group.add(buildStartLine(samples, length));
+  addScenery(group, samples, length, weather);
+  scene.add(group);
+  return { group, samples, length, weather };
 }
 
-function buildRoad(samples) {
+function buildRoad(samples, weather) {
+  const isWet = weather === "wet";
   const geometry = ribbon(samples, (sample) => sample.width / 2, 0.02);
   const material = new THREE.MeshStandardMaterial({
     map: canvasTexture((ctx) => {
-      ctx.fillStyle = "#3c3e43";
+      ctx.fillStyle = isWet ? "#272a30" : "#3c3e43";
       ctx.fillRect(0, 0, 256, 256);
       for (let i = 0; i < 5000; i += 1) {
-        const shade = 30 + Math.random() * 50;
+        const shade = (isWet ? 18 : 30) + Math.random() * 50;
         ctx.fillStyle = `rgba(${shade},${shade},${shade},0.28)`;
         ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
       }
     }),
-    roughness: 0.86,
-    metalness: 0.04,
+    roughness: isWet ? 0.28 : 0.86,
+    metalness: isWet ? 0.18 : 0.04,
     side: THREE.DoubleSide,
   });
   const mesh = new THREE.Mesh(geometry, material);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function buildStartLine(samples, length) {
+  const start = sampleAtDistance({ samples, length }, 0);
+  const tex = canvasTexture((ctx) => {
+    for (let y = 0; y < 4; y += 1) {
+      for (let x = 0; x < 16; x += 1) {
+        ctx.fillStyle = (x + y) % 2 === 0 ? "#141414" : "#f4f1ea";
+        ctx.fillRect(x * 16, y * 64, 16, 64);
+      }
+    }
+  });
+  tex.repeat.set(1, 1);
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(start.width - 1.1, 2.4),
+    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }),
+  );
+  mesh.rotation.order = "YXZ";
+  mesh.rotation.y = Math.atan2(start.tx, start.tz);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(start.x, 0.032, start.z);
   mesh.receiveShadow = true;
   return mesh;
 }
@@ -247,15 +274,15 @@ function addScenery(scene, samples, length, weather) {
   scene.add(trunks, leaves);
 
   const barrier = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.35, 0.72, 3.4),
+    new THREE.BoxGeometry(0.35, 0.72, 6.8),
     new THREE.MeshStandardMaterial({ color: 0xd5d8dc, metalness: 0.65, roughness: 0.32 }),
-    Math.ceil(samples.length / 7) * 2,
+    Math.ceil(samples.length / 2) * 2,
   );
   let barriers = 0;
-  for (let i = 0; i < samples.length; i += 7) {
+  for (let i = 0; i < samples.length; i += 2) {
     const sample = samples[i];
     for (const side of [-1, 1]) {
-      const reach = sample.width / 2 + 1.15;
+      const reach = sample.width / 2 + 1.45;
       dummy.position.set(sample.x + sample.rx * side * reach, 0.36, sample.z + sample.rz * side * reach);
       dummy.scale.set(1, 1, 1);
       dummy.rotation.set(0, Math.atan2(sample.tx, sample.tz), 0);
@@ -303,7 +330,12 @@ function addScenery(scene, samples, length, weather) {
 
   const standMat = new THREE.MeshStandardMaterial({ color: 0x243044, roughness: 0.8 });
   const stand = new THREE.Mesh(new THREE.BoxGeometry(8, 4.5, 42), standMat);
-  stand.position.set(start.x + start.rx * (start.width / 2 + 8), 2.2, start.z + start.rz * 18);
+  const standOffset = start.width / 2 + 9;
+  stand.position.set(
+    start.x + start.rx * standOffset + start.tx * 12,
+    2.25,
+    start.z + start.rz * standOffset + start.tz * 12,
+  );
   stand.rotation.y = Math.atan2(start.tx, start.tz);
   stand.castShadow = true;
   scene.add(stand);

@@ -1,5 +1,3 @@
-import * as THREE from "three";
-
 /* ------------------------------------------------------------------ */
 /*  Constants                                                         */
 /* ------------------------------------------------------------------ */
@@ -65,6 +63,8 @@ export function createState(spec, pose) {
     ax: 0,
     ay: 0,
     slip: 0,
+    mu: spec.mu,
+    downforce: 0,
     a: (1 - frontBias) * wheelbase,   // CG to front axle
     b: frontBias * wheelbase,         // CG to rear axle
     inertia: spec.mass * (wheelbase * 0.42) ** 2,
@@ -96,11 +96,15 @@ export function stepVehicle(state, input, dt, muScale = 1, powerScale = 1) {
   if (speed < 1.6) state.gear = 1;
   const ratio = state.gears[state.gear - 1];
 
-  /* ---- Engine RPM from road speed ---- */
+  /* ---- Engine RPM from road speed (with launch clutch slip in 1st) ---- */
   let rpm = (speed / WHEEL_R) * ratio * spec.finalDrive * 9.549296;
+  if (state.gear === 1 && speed < 5 && throttle > 0.05) {
+    const launchRpm = 900 + throttle * spec.redline * 0.40;
+    rpm = Math.max(rpm, launchRpm * (1 - speed / 5) + rpm * (speed / 5));
+  }
 
   /* ---- Auto-shift ---- */
-  if (state.shiftTimer <= 0 && speed > 2) {
+  if (state.shiftTimer <= 0 && speed > 2 && state.vx >= 0) {
     if (state.gear < state.gears.length && rpm > spec.redline * 0.96 && throttle > 0.4) {
       state.gear += 1;
       state.shiftTimer = 0.18;
@@ -117,52 +121,44 @@ export function stepVehicle(state, input, dt, muScale = 1, powerScale = 1) {
 
   const liveRatio = state.gears[state.gear - 1];
 
-  /* ---- Tyre grip: compound × weather × temperature × wear ---- */
+  /* ---- Tyre grip: compound × weather × wear ---- */
   const compound = input.compound || "soft";
   const weather = input.weather || "dry";
   const baseMu = spec.mu;
   const weatherMu = weather === "wet" ? 0.62 : 1.0;
   const compoundMu = { soft: 1.06, medium: 1.0, hard: 0.94 }[compound] ?? 1.0;
-  const wearFactor = 1 - (state.tireWear.rl + state.tireWear.rr) / 2 * 0.25;
+  const wearFactor = 1 - ((state.tireWear.rl + state.tireWear.rr) * 0.5) * 0.22;
   const mu = baseMu * weatherMu * compoundMu * wearFactor * muScale;
+  state.mu = mu;
 
   /* ---- Steering: speed-sensitive, good turning lock ---- */
-  const maxSteer = 0.46 / (1 + speed * 0.05);
+  const maxSteer = 0.46 / (1 + speed * 0.042);
   const delta = input.steer * maxSteer;
   state.wheelAngle = delta;
 
   /* ---- Slip angles (bicycle model) ---- */
-  const af = Math.atan2(state.vy + state.yawRate * state.a, Math.max(1.2, state.vx)) - delta;
-  const ar = Math.atan2(state.vy - state.yawRate * state.b, Math.max(1.2, state.vx));
-  state.slip = Math.max(Math.abs(af), Math.abs(ar));
+  const vxSafe = Math.max(1.2, Math.abs(state.vx));
+  const af = Math.atan2(state.vy + state.yawRate * state.a, vxSafe) - delta;
+  const ar = Math.atan2(state.vy - state.yawRate * state.b, vxSafe);
+  state.slip = state.vx < -0.1 ? 0 : Math.max(Math.abs(af), Math.abs(ar));
 
-  /* ---- Understeer at high speed: cars naturally push wide in fast corners ---- */
-  const understeer = 1 - Math.min(0.5, speed * 0.009);
+  /* ---- Mild high-speed understeer ---- */
+  const understeer = 1 - Math.min(0.22, speed * 0.0025);
 
-  /* ---- Load transfer: longitudinal + lateral ---- */
-  const h = spec.height * 0.45;        // CG height
-  const trackW = spec.width * 0.9;     // track width
-  const longG = state.ax || 0;
-  const latG = state.ay || 0;
+  /* ---- Load transfer: longitudinal + lateral (in G's, clamped positive) ---- */
+  const h = spec.height * 0.45;
+  const longG = clamp((state.ax || 0) / G, -2.5, 2.5);
+  const latG = clamp((state.ay || 0) / G, -2.5, 2.5);
   const longTransfer = (spec.mass * G * h * longG) / spec.wheelbase;
-  const latTransfer = (spec.mass * G * h * latG) / trackW;
 
   const nFrontStatic = spec.mass * G * spec.frontBias;
   const nRearStatic = spec.mass * G * (1 - spec.frontBias);
+  const minWheelLoad = spec.mass * G * 0.08;
+  const maxWheelLoad = spec.mass * G * 1.4;
 
-  const nFront = nFrontStatic - longTransfer;   // braking shifts load forward
-  const nRear = nRearStatic + longTransfer;     // acceleration shifts load rearward
-  /* lateral load shifts inside/outside wheels – we apply an aggregate grip reduction */
-  const latLoadFactor = 1 - Math.min(0.35, Math.abs(latG) * 0.18);
-
-  const cf = (nFront * mu) / 0.085;
-  const cr = (nRear * mu * 1.12 * latLoadFactor) / (handbrake ? 0.45 : 0.085);
-  let fyFront = -cf * af;
-  let fyRear = -cr * ar;
-  const rearMu = handbrake ? mu * 0.28 : mu * 1.08;
-  fyFront = clamp(fyFront, -mu * nFront, mu * nFront);
-  fyFront *= understeer;   // high-speed push-wide
-  fyRear = clamp(fyRear, -rearMu * nRear, rearMu * nRear);
+  const nFront = clamp(nFrontStatic - longTransfer, minWheelLoad, maxWheelLoad);
+  const nRear = clamp(nRearStatic + longTransfer, minWheelLoad, maxWheelLoad);
+  const latLoadFactor = 1 - Math.min(0.28, Math.abs(latG) * 0.12);
 
   /* ---- Aerodynamics: drag + speed-dependent downforce ---- */
   const cd = spec.cd;
@@ -172,36 +168,35 @@ export function stepVehicle(state, input, dt, muScale = 1, powerScale = 1) {
   const aeroDrag = dragK * state.vx * Math.abs(state.vx) * draftReduction;
 
   /* Downforce in Newtons, quadratic in speed; split front/rear by aero bias */
-  const downforce = 0.5 * AIR_DENSITY * (spec.downforceCd ?? 1.4) * area * state.vx * state.vx;
+  const damageAero = 1 - (state.damage / 100) * 0.12;
+  const downforce = 0.5 * AIR_DENSITY * (spec.downforceCd ?? 1.4) * area * state.vx * state.vx * damageAero;
+  state.downforce = downforce;
   const dfFront = downforce * (spec.aeroBias ?? 0.4);
   const dfRear = downforce * (1 - (spec.aeroBias ?? 0.4));
-  /* Downforce adds to vertical load -> more grip at speed */
   const nFrontAero = nFront + dfFront;
   const nRearAero = nRear + dfRear;
 
-  /* Recompute grip with aero downforce included */
+  const rearMu = handbrake ? mu * 0.28 : mu * 1.08;
   const cfA = (nFrontAero * mu) / 0.085;
   const crA = (nRearAero * mu * 1.12 * latLoadFactor) / (handbrake ? 0.45 : 0.085);
-  fyFront = clamp(-cfA * af, -mu * nFrontAero, mu * nFrontAero);
-  fyFront *= understeer;   // high-speed push-wide (aero section)
-  fyRear = clamp(-crA * ar, -rearMu * nRearAero, rearMu * nRearAero);
+  let fyFront = clamp(-cfA * af, -mu * nFrontAero, mu * nFrontAero) * understeer;
+  let fyRear = clamp(-crA * ar, -rearMu * nRearAero, rearMu * nRearAero);
 
   /* ---- Powertrain ---- */
   const currentRpm = state.rpm;
-  const torqueMul = (() => {
-    const u = Math.max(0, Math.min(1, Math.max(currentRpm, 1100) / spec.redline));
-    let mul = 0.7 + 0.3 * Math.sin(Math.min(1, u * 1.12) * Math.PI);
-    if (u < 0.3) mul *= 1 + (spec.lowEnd - 1) * (1 - u / 0.3);
-    return mul;
+  const lowEndMul = (() => {
+    const u = clamp(Math.max(currentRpm, 1100) / spec.redline, 0, 1);
+    return u < 0.3 ? 1 + (spec.lowEnd - 1) * (1 - u / 0.3) : 1;
   })();
 
   let drive = 0;
+  const damagePower = 1 - (state.damage / 100) * 0.15;
   if (throttle > 0) {
     const engineTorque = getTorque(spec, currentRpm);
-    drive = (throttle * engineTorque * torqueMul * liveRatio * spec.finalDrive * 0.92 * powerScale) / WHEEL_R;
+    drive = (throttle * engineTorque * lowEndMul * liveRatio * spec.finalDrive * 0.94 * powerScale * damagePower) / WHEEL_R;
     if (state.shiftTimer > 0.08) drive *= 0.45;   // shift interruption
     if (state.vx > state.topMps * powerScale) drive = 0;
-  } else if (brake > 0 && state.vx <= 0.3) {
+  } else if (brake > 0 && state.vx <= 0.35) {
     const revTorque = spec.torqueNm * 0.85;
     drive = -(brake * revTorque * 3.4 * spec.finalDrive * 0.9) / WHEEL_R;
     if (state.vx < -10) drive = 0;
@@ -212,10 +207,8 @@ export function stepVehicle(state, input, dt, muScale = 1, powerScale = 1) {
   /* ---- Forces ---- */
   let fx = drive - fyFront * Math.sin(delta);
   fx -= aeroDrag;
-  const rollingResistance = spec.mass * G * 0.018 * Math.sign(state.vx);   // stronger rolling resistance
-  const extraDrag = 0.045 * state.vx * Math.abs(state.vx);                 // air resistance
+  const rollingResistance = spec.mass * G * 0.016 * Math.sign(state.vx);
   if (Math.abs(state.vx) > 0.25) fx -= rollingResistance;
-  fx -= extraDrag;
   if (throttle === 0 && brake === 0 && state.vx > 3) {
     fx -= (spec.torqueNm * 0.16 * liveRatio * spec.finalDrive) / WHEEL_R;            // engine braking
   }
@@ -229,33 +222,39 @@ export function stepVehicle(state, input, dt, muScale = 1, powerScale = 1) {
   fx = clamp(fx, -mu * spec.mass * G, mu * spec.mass * G);
 
   const fy = fyFront * Math.cos(delta) + fyRear;
-  let ax = fx / spec.mass + state.yawRate * state.vy;
-  let ay = fy / spec.mass - state.yawRate * state.vx;
-  ax = clamp(ax, -40, 40);
-  ay = clamp(ay, -40, 40);
+  const longAccel = clamp(fx / spec.mass, -40, 40);
+  const latAccel = clamp(fy / spec.mass, -40, 40);
+  const ax = clamp(longAccel + state.yawRate * state.vy, -40, 40);
+  const ay = clamp(latAccel - state.yawRate * state.vx, -40, 40);
   const yawAcc = (state.a * fyFront * Math.cos(delta) - state.b * fyRear) / state.inertia;
 
   state.vx += ax * dt;
   state.vy += ay * dt;
   state.yawRate += yawAcc * dt;
 
-  /* Traction control / stability damping */
-  if (tc && Math.abs(state.vx) >= 3.5) {
-    state.vy *= Math.exp(-3.4 * dt);
-    if (state.slip > 0.22) state.yawRate *= Math.exp(-2.8 * dt);
-  }
-  if (Math.abs(state.vx) < 3.5) {
-    const blend = Math.abs(state.vx) / 3.5;
+  /* Traction control / stability damping & reverse kinematics */
+  if (state.vx < -0.1) {
+    state.yawRate = (state.vx / spec.wheelbase) * Math.tan(delta);
+    state.vy *= Math.exp(-8 * dt);
+  } else if (state.vx < 3.5) {
+    const blend = Math.max(0, state.vx) / 3.5;
     const kinematic = (state.vx / spec.wheelbase) * Math.tan(delta);
     state.yawRate = state.yawRate * blend + kinematic * (1 - blend);
     state.vy *= blend;
+  } else if (tc) {
+    state.vy *= Math.exp(-3.4 * dt);
+    if (state.slip > 0.22) state.yawRate *= Math.exp(-2.8 * dt);
   }
-  if (Math.abs(state.vx) < 0.08 && throttle === 0 && brake === 0) state.vx = 0;
+  if (Math.abs(state.vx) < 0.12 && throttle === 0 && brake === 0) {
+    state.vx = 0;
+    state.vy *= 0.8;
+    state.yawRate *= 0.8;
+  }
   state.yaw += state.yawRate * dt;
   state.x += (Math.sin(state.yaw) * state.vx + Math.cos(state.yaw) * state.vy) * dt;
   state.z += (Math.cos(state.yaw) * state.vx - Math.sin(state.yaw) * state.vy) * dt;
-  state.ax = ax;
-  state.ay = ay;
+  state.ax = longAccel;
+  state.ay = latAccel;
 
   /* Defensive: clamp to finite values to prevent physics explosion */
   if (!Number.isFinite(state.vx)) state.vx = 0;
@@ -265,12 +264,14 @@ export function stepVehicle(state, input, dt, muScale = 1, powerScale = 1) {
   if (!Number.isFinite(state.z)) state.z = 0;
   if (!Number.isFinite(state.yaw)) state.yaw = 0;
 
-  /* ---- Systems simulation: damage, wear, temps, fuel ---- */
-  state.damage = Math.min(100, state.damage + dt * 0.04);
-  state.tireWear.rl = Math.min(1, state.tireWear.rl + dt * 0.015 * (throttle > 0.5 ? 1.5 : 1));
-  state.tireWear.rr = Math.min(1, state.tireWear.rr + dt * 0.015 * (throttle > 0.5 ? 1.5 : 1));
-  state.tireWear.fl = Math.min(1, state.tireWear.fl + dt * 0.008);
-  state.tireWear.fr = Math.min(1, state.tireWear.fr + dt * 0.008);
+  /* ---- Systems simulation: wear, temps, fuel (damage is collision-only) ---- */
+  const compoundWear = { soft: 0.0022, medium: 0.0013, hard: 0.0007 }[compound] ?? 0.0013;
+  const slipWear = 1 + Math.min(2.5, state.slip * 4);
+  const activeFactor = speed > 1 ? 1 : 0;
+  state.tireWear.rl = Math.min(1, state.tireWear.rl + dt * compoundWear * slipWear * activeFactor * (throttle > 0.5 ? 1.3 : 1));
+  state.tireWear.rr = Math.min(1, state.tireWear.rr + dt * compoundWear * slipWear * activeFactor * (throttle > 0.5 ? 1.3 : 1));
+  state.tireWear.fl = Math.min(1, state.tireWear.fl + dt * compoundWear * 0.7 * slipWear * activeFactor);
+  state.tireWear.fr = Math.min(1, state.tireWear.fr + dt * compoundWear * 0.7 * slipWear * activeFactor);
   state.engineTemp = clamp(state.engineTemp + (throttle * 0.6 - 0.15) * dt, 70, 120);
   state.brakeTemp = state.brakeTemp.map((t, i) => {
     const b = brake > 0 ? (i < 2 ? 1 : 0.6) : -0.4;   // fronts work harder
